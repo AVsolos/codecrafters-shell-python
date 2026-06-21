@@ -27,6 +27,8 @@ def find_executable_in_path(command):
 
 
 def main():
+    global next_job_number, current_job, previous_job
+    
     while True:
         sys.stdout.write("$ ")
         sys.stdout.flush()
@@ -192,7 +194,6 @@ def main():
                         
                         if is_background:
                             # Run in background
-                            global next_job_number, current_job, previous_job
                             process = subprocess.Popen(cmd_str, shell=True, stdout=output_fp, stderr=error_fp)
                             job_number = next_job_number
                             next_job_number += 1
