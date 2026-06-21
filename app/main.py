@@ -1,6 +1,7 @@
 import sys
 import os
 import subprocess
+import shlex
 
 
 BUILTINS = {"exit", "echo", "type"}
@@ -53,7 +54,10 @@ def main():
             full_path = find_executable_in_path(command)
             if full_path:
                 try:
-                    subprocess.run([full_path] + args)
+                    # Build command string with proper escaping
+                    cmd_parts = [shlex.quote(command)] + [shlex.quote(arg) for arg in args]
+                    cmd_str = " ".join(cmd_parts)
+                    subprocess.run(cmd_str, shell=True)
                 except Exception as e:
                     sys.stdout.write(f"Error executing {command}: {e}\n")
             else:
