@@ -4,7 +4,7 @@ import subprocess
 import shlex
 
 
-BUILTINS = {"exit", "echo", "type", "pwd"}
+BUILTINS = {"exit", "echo", "type", "pwd", "cd"}
 
 
 def find_executable_in_path(command):
@@ -40,6 +40,13 @@ def main():
             sys.stdout.write(" ".join(args) + "\n")
         elif command == "pwd":
             sys.stdout.write(os.getcwd() + "\n")
+        elif command == "cd":
+            if args:
+                path = args[0]
+                if os.path.isdir(path):
+                    os.chdir(path)
+                else:
+                    sys.stdout.write(f"cd: {path}: No such file or directory\n")
         elif command == "type":
             if args:
                 target = args[0]
