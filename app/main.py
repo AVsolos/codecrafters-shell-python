@@ -9,6 +9,8 @@ BUILTINS = {"exit", "echo", "type", "pwd", "cd", "jobs"}
 # Background job tracking
 next_job_number = 1
 background_jobs = {}  # Maps job_number -> (pid, command)
+current_job = None  # Most recently started job
+previous_job = None  # Second most recently started job
 
 
 def find_executable_in_path(command):
@@ -161,14 +163,21 @@ def main():
                     else:
                         sys.stdout.write(output)
             elif command == "jobs":
-                # List background jobs
+                # List background jobs with proper markers
                 for job_number in sorted(background_jobs.keys()):
                     pid, cmd = background_jobs[job_number]
+                    # Determine marker: + for current, - for previous, space for others
+                    if job_number == current_job:
+                        marker = "+"
+                    elif job_number == previous_job:
+                        marker = "-"
+                    else:
+                        marker = " "
                     # Format: [1]+  Running                 sleep 10 &
                     # The status field is padded to 24 characters total
                     status = "Running"
                     status_padded = status.ljust(24)
-                    output = f"[{job_number}]+  {status_padded}{cmd}\n"
+                    output = f"[{job_number}]{marker}  {status_padded}{cmd}\n"
                     if output_fp:
                         output_fp.write(output)
                     else:
@@ -183,12 +192,15 @@ def main():
                         
                         if is_background:
                             # Run in background
-                            global next_job_number
+                            global next_job_number, current_job, previous_job
                             process = subprocess.Popen(cmd_str, shell=True, stdout=output_fp, stderr=error_fp)
                             job_number = next_job_number
                             next_job_number += 1
                             # Store command with & for jobs display
                             background_jobs[job_number] = (process.pid, cmd_str + " &")
+                            # Update current and previous job tracking
+                            previous_job = current_job
+                            current_job = job_number
                             sys.stdout.write(f"[{job_number}] {process.pid}\n")
                         else:
                             # Run in foreground
