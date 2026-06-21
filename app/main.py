@@ -166,8 +166,22 @@ def main():
                         sys.stdout.write(output)
             elif command == "jobs":
                 # List background jobs with proper markers
+                # First, check for completed jobs and update their status
+                jobs_to_remove = []
+                for job_number in background_jobs.keys():
+                    job_info = background_jobs[job_number]
+                    process = job_info['process']
+                    # poll() returns None if process is still running, otherwise returns exit code
+                    if process.poll() is not None:
+                        job_info['status'] = 'Done'
+                
+                # Display jobs and remove completed ones
                 for job_number in sorted(background_jobs.keys()):
-                    pid, cmd = background_jobs[job_number]
+                    job_info = background_jobs[job_number]
+                    pid = job_info['pid']
+                    cmd = job_info['cmd']
+                    status = job_info['status']
+                    
                     # Determine marker: + for current, - for previous, space for others
                     if job_number == current_job:
                         marker = "+"
@@ -175,15 +189,29 @@ def main():
                         marker = "-"
                     else:
                         marker = " "
+                    
+                    # Add trailing & for Running jobs, but not for Done jobs
+                    if status == 'Running':
+                        cmd_display = cmd + " &"
+                    else:
+                        cmd_display = cmd
+                    
                     # Format: [1]+  Running                 sleep 10 &
                     # The status field is padded to 24 characters total
-                    status = "Running"
                     status_padded = status.ljust(24)
-                    output = f"[{job_number}]{marker}  {status_padded}{cmd}\n"
+                    output = f"[{job_number}]{marker}  {status_padded}{cmd_display}\n"
                     if output_fp:
                         output_fp.write(output)
                     else:
                         sys.stdout.write(output)
+                    
+                    # Mark Done jobs for removal
+                    if status == 'Done':
+                        jobs_to_remove.append(job_number)
+                
+                # Remove completed jobs
+                for job_number in jobs_to_remove:
+                    del background_jobs[job_number]
             else:
                 # Try to execute as external program
                 full_path = find_executable_in_path(command)
@@ -197,8 +225,13 @@ def main():
                             process = subprocess.Popen(cmd_str, shell=True, stdout=output_fp, stderr=error_fp)
                             job_number = next_job_number
                             next_job_number += 1
-                            # Store command with & for jobs display
-                            background_jobs[job_number] = (process.pid, cmd_str + " &")
+                            # Store job information
+                            background_jobs[job_number] = {
+                                'pid': process.pid,
+                                'cmd': cmd_str,
+                                'process': process,
+                                'status': 'Running'
+                            }
                             # Update current and previous job tracking
                             previous_job = current_job
                             current_job = job_number
