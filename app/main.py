@@ -43,10 +43,13 @@ def main():
         elif command == "cd":
             if args:
                 path = args[0]
+                # Handle ~ (home directory)
+                if path == "~":
+                    path = os.environ.get("HOME", "/root")
                 if os.path.isdir(path):
                     os.chdir(path)
                 else:
-                    sys.stdout.write(f"cd: {path}: No such file or directory\n")
+                    sys.stdout.write(f"cd: {args[0]}: No such file or directory\n")
         elif command == "type":
             if args:
                 target = args[0]
