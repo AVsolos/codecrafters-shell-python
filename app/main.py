@@ -247,17 +247,27 @@ def main():
                     is_last = (i == len(command_segments) - 1)
                     
                     if is_builtin:
-                        # Execute built-in and capture output
-                        output_buffer = io.StringIO()
-                        
-                        if cmd_name == "echo":
-                            execute_builtin_echo(cmd_args, output_stream=output_buffer)
-                        elif cmd_name == "pwd":
-                            execute_builtin_pwd(cmd_args, output_stream=output_buffer)
-                        elif cmd_name == "type":
-                            execute_builtin_type(cmd_args, output_stream=output_buffer)
-                        
-                        current_data = output_buffer.getvalue()
+                        # Execute built-in and capture output (or output directly if last)
+                        if is_last:
+                            # Last command: output directly
+                            final_output = output_fp if output_fp else sys.stdout
+                            if cmd_name == "echo":
+                                execute_builtin_echo(cmd_args, output_stream=final_output)
+                            elif cmd_name == "pwd":
+                                execute_builtin_pwd(cmd_args, output_stream=final_output)
+                            elif cmd_name == "type":
+                                execute_builtin_type(cmd_args, output_stream=final_output)
+                            current_data = None
+                        else:
+                            # Not last: capture output for next command
+                            output_buffer = io.StringIO()
+                            if cmd_name == "echo":
+                                execute_builtin_echo(cmd_args, output_stream=output_buffer)
+                            elif cmd_name == "pwd":
+                                execute_builtin_pwd(cmd_args, output_stream=output_buffer)
+                            elif cmd_name == "type":
+                                execute_builtin_type(cmd_args, output_stream=output_buffer)
+                            current_data = output_buffer.getvalue()
                     else:
                         # Execute external command
                         cmd_parts = [shlex.quote(c) for c in cmd_seg]
