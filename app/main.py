@@ -30,7 +30,16 @@ def main():
         if not command_line:
             continue
         
-        parts = command_line.split()
+        try:
+            parts = shlex.split(command_line)
+        except ValueError:
+            # Handle unclosed quotes
+            sys.stdout.write("syntax error: unclosed quote\n")
+            continue
+        
+        if not parts:
+            continue
+        
         command = parts[0]
         args = parts[1:]
         
