@@ -53,16 +53,33 @@ def main():
                 output_file = parts[idx + 1]
                 parts = parts[:idx]
         
+        # Check for error redirection (2>)
+        error_file = None
+        if '2>' in parts:
+            idx = parts.index('2>')
+            if idx + 1 < len(parts):
+                error_file = parts[idx + 1]
+                parts = parts[:idx]
+        
         command = parts[0]
         args = parts[1:]
         
         # Open output file if redirection is specified
         output_fp = None
+        error_fp = None
         if output_file:
             try:
                 output_fp = open(output_file, 'w')
             except Exception as e:
                 sys.stdout.write(f"Error opening file: {e}\n")
+                continue
+        if error_file:
+            try:
+                error_fp = open(error_file, 'w')
+            except Exception as e:
+                sys.stdout.write(f"Error opening file: {e}\n")
+                if output_fp:
+                    output_fp.close()
                 continue
         
         try:
@@ -112,10 +129,7 @@ def main():
                     try:
                         cmd_parts = [shlex.quote(command)] + [shlex.quote(arg) for arg in args]
                         cmd_str = " ".join(cmd_parts)
-                        if output_fp:
-                            subprocess.run(cmd_str, shell=True, stdout=output_fp)
-                        else:
-                            subprocess.run(cmd_str, shell=True)
+                        subprocess.run(cmd_str, shell=True, stdout=output_fp, stderr=error_fp)
                     except Exception as e:
                         sys.stdout.write(f"Error executing {command}: {e}\n")
                 else:
@@ -123,6 +137,8 @@ def main():
         finally:
             if output_fp:
                 output_fp.close()
+            if error_fp:
+                error_fp.close()
 
 
 if __name__ == "__main__":
