@@ -182,10 +182,26 @@ def main():
                     cmd = job_info['cmd']
                     status = job_info['status']
                     
+                    # Mark Done jobs for removal
+                    if status == 'Done':
+                        jobs_to_remove.append(job_number)
+                
+                # Calculate markers based on current remaining jobs
+                remaining_jobs = [jn for jn in sorted(background_jobs.keys()) if jn not in jobs_to_remove]
+                current_marker_job = remaining_jobs[-1] if remaining_jobs else None
+                previous_marker_job = remaining_jobs[-2] if len(remaining_jobs) >= 2 else None
+                
+                # Display all jobs
+                for job_number in sorted(background_jobs.keys()):
+                    job_info = background_jobs[job_number]
+                    pid = job_info['pid']
+                    cmd = job_info['cmd']
+                    status = job_info['status']
+                    
                     # Determine marker: + for current, - for previous, space for others
-                    if job_number == current_job:
+                    if job_number == current_marker_job:
                         marker = "+"
-                    elif job_number == previous_job:
+                    elif job_number == previous_marker_job:
                         marker = "-"
                     else:
                         marker = " "
@@ -204,10 +220,6 @@ def main():
                         output_fp.write(output)
                     else:
                         sys.stdout.write(output)
-                    
-                    # Mark Done jobs for removal
-                    if status == 'Done':
-                        jobs_to_remove.append(job_number)
                 
                 # Remove completed jobs
                 for job_number in jobs_to_remove:
