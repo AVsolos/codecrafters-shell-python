@@ -214,40 +214,57 @@ def main():
                     else:
                         sys.stdout.write(output)
             elif command == "jobs":
-                # Display all running jobs with proper markers
-                # Calculate markers based only on running jobs
-                running_job_numbers = [jn for jn in sorted(background_jobs.keys()) 
-                                      if background_jobs[jn]['status'] == 'Running']
-                current_marker_job = running_job_numbers[-1] if running_job_numbers else None
-                previous_marker_job = running_job_numbers[-2] if len(running_job_numbers) >= 2 else None
+                # Check for completed jobs and update their status
+                for job_number in background_jobs.keys():
+                    job_info = background_jobs[job_number]
+                    process = job_info['process']
+                    # poll() returns None if process is still running, otherwise returns exit code
+                    if process.poll() is not None and job_info['status'] == 'Running':
+                        job_info['status'] = 'Done'
                 
+                # Calculate markers based only on all jobs (including Done)
+                all_job_numbers = sorted(background_jobs.keys())
+                current_marker_job = all_job_numbers[-1] if all_job_numbers else None
+                previous_marker_job = all_job_numbers[-2] if len(all_job_numbers) >= 2 else None
+                
+                # Display all jobs
+                jobs_to_remove = []
                 for job_number in sorted(background_jobs.keys()):
                     job_info = background_jobs[job_number]
                     pid = job_info['pid']
                     cmd = job_info['cmd']
                     status = job_info['status']
                     
-                    # Only display Running jobs (Done jobs will be reaped automatically before next prompt)
+                    # Determine marker: + for current, - for previous, space for others
+                    if job_number == current_marker_job:
+                        marker = "+"
+                    elif job_number == previous_marker_job:
+                        marker = "-"
+                    else:
+                        marker = " "
+                    
+                    # Add trailing & for Running jobs only
                     if status == 'Running':
-                        # Determine marker: + for current, - for previous, space for others
-                        if job_number == current_marker_job:
-                            marker = "+"
-                        elif job_number == previous_marker_job:
-                            marker = "-"
-                        else:
-                            marker = " "
-                        
-                        # Add trailing & for Running jobs
                         cmd_display = cmd + " &"
-                        
-                        # Format: [1]+  Running                 sleep 10 &
-                        # The status field is padded to 24 characters total
-                        status_padded = status.ljust(24)
-                        output = f"[{job_number}]{marker}  {status_padded}{cmd_display}\n"
-                        if output_fp:
-                            output_fp.write(output)
-                        else:
-                            sys.stdout.write(output)
+                    else:
+                        cmd_display = cmd
+                    
+                    # Format: [1]+  Running                 sleep 10 &
+                    # The status field is padded to 24 characters total
+                    status_padded = status.ljust(24)
+                    output = f"[{job_number}]{marker}  {status_padded}{cmd_display}\n"
+                    if output_fp:
+                        output_fp.write(output)
+                    else:
+                        sys.stdout.write(output)
+                    
+                    # Mark Done jobs for removal
+                    if status == 'Done':
+                        jobs_to_remove.append(job_number)
+                
+                # Remove completed jobs
+                for job_number in jobs_to_remove:
+                    del background_jobs[job_number]
             else:
                 # Try to execute as external program
                 full_path = find_executable_in_path(command)
