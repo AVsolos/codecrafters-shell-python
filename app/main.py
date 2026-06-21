@@ -40,17 +40,32 @@ def main():
         if not parts:
             continue
         
-        # Check for output redirection (> or 1>)
+        # Check for output redirection (>>, 1>>, >, or 1>)
         output_file = None
-        if '>' in parts:
-            idx = parts.index('>')
+        append_output = False
+        if '1>>' in parts:
+            idx = parts.index('1>>')
             if idx + 1 < len(parts):
                 output_file = parts[idx + 1]
+                append_output = True
+                parts = parts[:idx]
+        elif '>>' in parts:
+            idx = parts.index('>>')
+            if idx + 1 < len(parts):
+                output_file = parts[idx + 1]
+                append_output = True
                 parts = parts[:idx]
         elif '1>' in parts:
             idx = parts.index('1>')
             if idx + 1 < len(parts):
                 output_file = parts[idx + 1]
+                append_output = False
+                parts = parts[:idx]
+        elif '>' in parts:
+            idx = parts.index('>')
+            if idx + 1 < len(parts):
+                output_file = parts[idx + 1]
+                append_output = False
                 parts = parts[:idx]
         
         # Check for error redirection (2>)
@@ -69,7 +84,8 @@ def main():
         error_fp = None
         if output_file:
             try:
-                output_fp = open(output_file, 'w')
+                mode = 'a' if append_output else 'w'
+                output_fp = open(output_file, mode)
             except Exception as e:
                 sys.stdout.write(f"Error opening file: {e}\n")
                 continue
