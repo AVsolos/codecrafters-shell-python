@@ -244,14 +244,23 @@ def main():
                     is_builtin = cmd_name in BUILTINS
                     command_info.append((cmd_name, cmd_args, is_builtin))
                 
-                # Create all processes and handle I/O
+                # Create all processes and handle I/O sequentially
                 processes = []
-                current_builtin_output = None
+                current_input = None
                 
                 for i, (cmd_name, cmd_args, is_builtin) in enumerate(command_info):
                     is_last = (i == len(command_info) - 1)
                     
                     if is_builtin:
+                        # If there is a previous process stdout, close it since builtins don't read stdin
+                        if current_input is not None:
+                            if hasattr(current_input, 'close'):
+                                try:
+                                    current_input.close()
+                                except:
+                                    pass
+                            current_input = None
+                        
                         # Execute builtin and capture output
                         output_buffer = io.StringIO()
                         
@@ -262,80 +271,63 @@ def main():
                         elif cmd_name == "type":
                             execute_builtin_type(cmd_args, output_stream=output_buffer)
                         
-                        current_builtin_output = output_buffer.getvalue()
+                        builtin_output_str = output_buffer.getvalue()
                         
                         if is_last:
                             # Last command is builtin: output directly
                             final_output = output_fp if output_fp else sys.stdout
-                            final_output.write(current_builtin_output)
+                            final_output.write(builtin_output_str)
                             final_output.flush()
+                        else:
+                            current_input = builtin_output_str
                     else:
                         # External command
                         cmd_parts = [shlex.quote(c) for c in [cmd_name] + cmd_args]
                         cmd_str = " ".join(cmd_parts)
                         
-                        # Determine stdin: either from previous builtin output or from previous process
-                        if i == 0:
-                            stdin_mode = None
-                        elif current_builtin_output is not None:
-                            stdin_mode = subprocess.PIPE
+                        # Determine stdin
+                        write_data = None
+                        if current_input is None:
+                            stdin_val = None
+                        elif isinstance(current_input, str):
+                            stdin_val = subprocess.PIPE
+                            write_data = current_input.encode()
                         else:
-                            stdin_mode = subprocess.PIPE
+                            stdin_val = current_input
                         
-                        # Determine stdout: either to next process or to terminal/file
+                        # Determine stdout
                         if is_last:
-                            stdout_mode = output_fp
+                            stdout_val = output_fp
                         else:
-                            stdout_mode = subprocess.PIPE
+                            stdout_val = subprocess.PIPE
                         
                         proc = subprocess.Popen(
                             cmd_str,
                             shell=True,
-                            stdin=stdin_mode,
-                            stdout=stdout_mode,
+                            stdin=stdin_val,
+                            stdout=stdout_val,
                             stderr=error_fp
                         )
+                        processes.append(proc)
                         
-                        # If there's builtin output, write it to this process
-                        if current_builtin_output is not None:
-                            proc.stdin.write(current_builtin_output.encode())
-                            proc.stdin.close()
-                            current_builtin_output = None
+                        if write_data:
+                            try:
+                                proc.stdin.write(write_data)
+                                proc.stdin.close()
+                            except:
+                                pass
                         
-                        # If this is not the last command, connect to the next
+                        # Close the read end of the pipe in the parent process if we passed it to stdin
+                        if stdin_val and stdin_val != sys.stdin and hasattr(stdin_val, 'close'):
+                            try:
+                                stdin_val.close()
+                            except:
+                                pass
+                        
                         if not is_last:
-                            # Connect this process to the next one
-                            next_info = command_info[i + 1]
-                            next_is_builtin = next_info[2]
-                            
-                            if not next_is_builtin:
-                                # Next is external: will need the stdout from this process
-                                # Store the process so we can connect it
-                                processes.append(proc)
-                            else:
-                                # Next is builtin: read all output from this process
-                                stdout_data, _ = proc.communicate()
-                                current_builtin_output = stdout_data.decode()
-                                processes.append(proc)
+                            current_input = proc.stdout
                         else:
-                            # Last process: wait for it
-                            processes.append(proc)
-                
-                # Now connect consecutive external processes
-                for i in range(len(processes) - 1):
-                    curr_proc = processes[i]
-                    next_proc = processes[i + 1]
-                    
-                    # Copy stdout from current to stdin of next
-                    if curr_proc and next_proc and curr_proc.stdout and next_proc.stdin:
-                        try:
-                            # Read from current process and write to next
-                            # But we need to do this without blocking
-                            # Actually, at this point the processes might not be properly connected
-                            # Let me reconsider the approach
-                            pass
-                        except:
-                            pass
+                            current_input = None
                 
                 # Wait for all processes to complete
                 for proc in processes:
