@@ -7,7 +7,6 @@ import shlex
 BUILTINS = {"exit", "echo", "type", "pwd", "cd", "jobs"}
 
 # Background job tracking
-next_job_number = 1
 background_jobs = {}  # Maps job_number -> (pid, command)
 current_job = None  # Most recently started job
 previous_job = None  # Second most recently started job
@@ -73,7 +72,7 @@ def reap_background_jobs():
 
 
 def main():
-    global next_job_number, current_job, previous_job
+    global current_job, previous_job
     
     while True:
         # Reap completed background jobs before showing prompt
@@ -276,8 +275,11 @@ def main():
                         if is_background:
                             # Run in background
                             process = subprocess.Popen(cmd_str, shell=True, stdout=output_fp, stderr=error_fp)
-                            job_number = next_job_number
-                            next_job_number += 1
+                            # Assign job number: 1 if table is empty, otherwise max+1
+                            if background_jobs:
+                                job_number = max(background_jobs.keys()) + 1
+                            else:
+                                job_number = 1
                             # Store job information
                             background_jobs[job_number] = {
                                 'pid': process.pid,
