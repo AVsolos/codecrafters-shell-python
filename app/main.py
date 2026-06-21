@@ -2,6 +2,7 @@ import sys
 import os
 import subprocess
 import shlex
+import io
 
 
 BUILTINS = {"exit", "echo", "type", "pwd", "cd", "jobs"}
@@ -23,6 +24,42 @@ def find_executable_in_path(command):
         if os.path.isfile(full_path) and os.access(full_path, os.X_OK):
             return full_path
     return None
+
+
+def execute_builtin_echo(args, output_stream=None):
+    """Execute echo builtin with optional output stream."""
+    output = " ".join(args) + "\n"
+    if output_stream is None:
+        sys.stdout.write(output)
+    else:
+        output_stream.write(output)
+
+
+def execute_builtin_pwd(args, output_stream=None):
+    """Execute pwd builtin with optional output stream."""
+    output = os.getcwd() + "\n"
+    if output_stream is None:
+        sys.stdout.write(output)
+    else:
+        output_stream.write(output)
+
+
+def execute_builtin_type(args, output_stream=None):
+    """Execute type builtin with optional output stream."""
+    if args:
+        target = args[0]
+        if target in BUILTINS:
+            output = f"{target} is a shell builtin\n"
+        else:
+            full_path = find_executable_in_path(target)
+            if full_path:
+                output = f"{target} is {full_path}\n"
+            else:
+                output = f"{target}: not found\n"
+        if output_stream is None:
+            sys.stdout.write(output)
+        else:
+            output_stream.write(output)
 
 
 def reap_background_jobs():
@@ -122,6 +159,15 @@ def main():
                 sys.stdout.write("syntax error: pipe with missing command\n")
                 continue
             
+            left_cmd = left_parts[0]
+            left_args = left_parts[1:]
+            right_cmd = right_parts[0]
+            right_args = right_parts[1:]
+            
+            # Check if commands are built-ins
+            left_is_builtin = left_cmd in BUILTINS
+            right_is_builtin = right_cmd in BUILTINS
+            
             # Check for output redirection on right side
             output_file = None
             append_output = False
@@ -134,38 +180,39 @@ def main():
                 if idx + 1 < len(right_parts):
                     output_file = right_parts[idx + 1]
                     append_output = True
-                    right_parts = right_parts[:idx]
+                    right_args = right_parts[1:idx]
             elif '>>' in right_parts:
                 idx = right_parts.index('>>')
                 if idx + 1 < len(right_parts):
                     output_file = right_parts[idx + 1]
                     append_output = True
-                    right_parts = right_parts[:idx]
+                    right_args = right_parts[1:idx]
             elif '1>' in right_parts:
                 idx = right_parts.index('1>')
                 if idx + 1 < len(right_parts):
                     output_file = right_parts[idx + 1]
                     append_output = False
-                    right_parts = right_parts[:idx]
+                    right_args = right_parts[1:idx]
             elif '>' in right_parts:
                 idx = right_parts.index('>')
                 if idx + 1 < len(right_parts):
                     output_file = right_parts[idx + 1]
                     append_output = False
-                    right_parts = right_parts[:idx]
+                    right_args = right_parts[1:idx]
             
             if '2>>' in right_parts:
                 idx = right_parts.index('2>>')
                 if idx + 1 < len(right_parts):
                     error_file = right_parts[idx + 1]
                     append_error = True
-                    right_parts = right_parts[:idx]
+                    # Update right_args to exclude the redirection
+                    right_args = [a for a in right_args if a not in ('2>>', error_file)]
             elif '2>' in right_parts:
                 idx = right_parts.index('2>')
                 if idx + 1 < len(right_parts):
                     error_file = right_parts[idx + 1]
                     append_error = False
-                    right_parts = right_parts[:idx]
+                    right_args = [a for a in right_args if a not in ('2>', error_file)]
             
             # Open output file if redirection is specified
             output_fp = None
@@ -188,23 +235,81 @@ def main():
                     continue
             
             try:
-                # Build command strings for both sides
-                left_cmd_parts = [shlex.quote(c) for c in left_parts]
-                left_cmd_str = " ".join(left_cmd_parts)
+                # Case 1: Both are external commands
+                if not left_is_builtin and not right_is_builtin:
+                    left_cmd_parts = [shlex.quote(c) for c in left_parts]
+                    left_cmd_str = " ".join(left_cmd_parts)
+                    
+                    right_cmd_parts = [shlex.quote(c) for c in right_parts]
+                    right_cmd_str = " ".join(right_cmd_parts)
+                    
+                    left_proc = subprocess.Popen(left_cmd_str, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    right_proc = subprocess.Popen(right_cmd_str, shell=True, stdin=left_proc.stdout, stdout=output_fp, stderr=error_fp)
+                    
+                    left_proc.stdout.close()
+                    right_proc.wait()
+                    left_proc.wait()
                 
-                right_cmd_parts = [shlex.quote(c) for c in right_parts]
-                right_cmd_str = " ".join(right_cmd_parts)
+                # Case 2: Left is built-in, right is external
+                elif left_is_builtin and not right_is_builtin:
+                    # Capture left built-in output
+                    left_output = io.StringIO()
+                    if left_cmd == "echo":
+                        execute_builtin_echo(left_args, output_stream=left_output)
+                    elif left_cmd == "pwd":
+                        execute_builtin_pwd(left_args, output_stream=left_output)
+                    elif left_cmd == "type":
+                        execute_builtin_type(left_args, output_stream=left_output)
+                    # For other built-ins that don't produce output in a pipeline
+                    
+                    left_output_str = left_output.getvalue()
+                    
+                    # Run right command with captured output as stdin
+                    right_cmd_parts = [shlex.quote(c) for c in right_parts]
+                    right_cmd_str = " ".join(right_cmd_parts)
+                    
+                    right_proc = subprocess.Popen(right_cmd_str, shell=True, stdin=subprocess.PIPE, stdout=output_fp, stderr=error_fp)
+                    right_proc.stdin.write(left_output_str.encode())
+                    right_proc.stdin.close()
+                    right_proc.wait()
                 
-                # Execute pipeline
-                left_proc = subprocess.Popen(left_cmd_str, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                right_proc = subprocess.Popen(right_cmd_str, shell=True, stdin=left_proc.stdout, stdout=output_fp, stderr=error_fp)
+                # Case 3: Left is external, right is built-in
+                elif not left_is_builtin and right_is_builtin:
+                    # Run left command and capture output
+                    left_cmd_parts = [shlex.quote(c) for c in left_parts]
+                    left_cmd_str = " ".join(left_cmd_parts)
+                    
+                    left_proc = subprocess.Popen(left_cmd_str, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    left_output, _ = left_proc.communicate()
+                    
+                    # Run right built-in with output redirected
+                    final_output = output_fp if output_fp else sys.stdout
+                    if right_cmd == "echo":
+                        execute_builtin_echo(right_args, output_stream=final_output)
+                    elif right_cmd == "pwd":
+                        execute_builtin_pwd(right_args, output_stream=final_output)
+                    elif right_cmd == "type":
+                        execute_builtin_type(right_args, output_stream=final_output)
                 
-                # Close the left process's stdout so it gets EOF when left_proc exits
-                left_proc.stdout.close()
-                
-                # Wait for the right process to finish
-                right_proc.wait()
-                left_proc.wait()
+                # Case 4: Both are built-ins
+                else:
+                    # Capture left built-in output
+                    left_output = io.StringIO()
+                    if left_cmd == "echo":
+                        execute_builtin_echo(left_args, output_stream=left_output)
+                    elif left_cmd == "pwd":
+                        execute_builtin_pwd(left_args, output_stream=left_output)
+                    elif left_cmd == "type":
+                        execute_builtin_type(left_args, output_stream=left_output)
+                    
+                    # Run right built-in with output redirected
+                    final_output = output_fp if output_fp else sys.stdout
+                    if right_cmd == "echo":
+                        execute_builtin_echo(right_args, output_stream=final_output)
+                    elif right_cmd == "pwd":
+                        execute_builtin_pwd(right_args, output_stream=final_output)
+                    elif right_cmd == "type":
+                        execute_builtin_type(right_args, output_stream=final_output)
                 
             except Exception as e:
                 sys.stdout.write(f"Error executing pipeline: {e}\n")
@@ -287,17 +392,9 @@ def main():
             if command == "exit":
                 sys.exit(0)
             elif command == "echo":
-                output = " ".join(args) + "\n"
-                if output_fp:
-                    output_fp.write(output)
-                else:
-                    sys.stdout.write(output)
+                execute_builtin_echo(args, output_stream=output_fp if output_fp else sys.stdout)
             elif command == "pwd":
-                output = os.getcwd() + "\n"
-                if output_fp:
-                    output_fp.write(output)
-                else:
-                    sys.stdout.write(output)
+                execute_builtin_pwd(args, output_stream=output_fp if output_fp else sys.stdout)
             elif command == "cd":
                 if args:
                     path = args[0]
@@ -309,20 +406,7 @@ def main():
                     else:
                         sys.stdout.write(f"cd: {args[0]}: No such file or directory\n")
             elif command == "type":
-                if args:
-                    target = args[0]
-                    if target in BUILTINS:
-                        output = f"{target} is a shell builtin\n"
-                    else:
-                        full_path = find_executable_in_path(target)
-                        if full_path:
-                            output = f"{target} is {full_path}\n"
-                        else:
-                            output = f"{target}: not found\n"
-                    if output_fp:
-                        output_fp.write(output)
-                    else:
-                        sys.stdout.write(output)
+                execute_builtin_type(args, output_stream=output_fp if output_fp else sys.stdout)
             elif command == "jobs":
                 # Check for completed jobs and update their status
                 for job_number in background_jobs.keys():
