@@ -4,7 +4,7 @@ import subprocess
 import shlex
 
 
-BUILTINS = {"exit", "echo", "type", "pwd", "cd"}
+BUILTINS = {"exit", "echo", "type", "pwd", "cd", "jobs"}
 
 
 def find_executable_in_path(command):
@@ -147,6 +147,9 @@ def main():
                         output_fp.write(output)
                     else:
                         sys.stdout.write(output)
+            elif command == "jobs":
+                # Empty implementation for now
+                pass
             else:
                 # Try to execute as external program
                 full_path = find_executable_in_path(command)
