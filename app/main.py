@@ -8,7 +8,9 @@ def main():
         
         command = sys.stdin.readline().strip()
         
-        if command:
+        if command == "exit":
+            sys.exit(0)
+        elif command:
             sys.stdout.write(f"{command}: command not found\n")
 
 
