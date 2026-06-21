@@ -105,7 +105,118 @@ def main():
         if not parts:
             continue
         
-        # Check for output redirection (>>, 1>>, >, or 1>)
+        # Check for pipes (|)
+        has_pipe = False
+        pipe_index = -1
+        if '|' in parts:
+            has_pipe = True
+            pipe_index = parts.index('|')
+        
+        # Handle pipeline
+        if has_pipe:
+            # Split into left and right commands
+            left_parts = parts[:pipe_index]
+            right_parts = parts[pipe_index + 1:]
+            
+            if not left_parts or not right_parts:
+                sys.stdout.write("syntax error: pipe with missing command\n")
+                continue
+            
+            # Check for output redirection on right side
+            output_file = None
+            append_output = False
+            error_file = None
+            append_error = False
+            
+            # Extract redirections from right_parts
+            if '1>>' in right_parts:
+                idx = right_parts.index('1>>')
+                if idx + 1 < len(right_parts):
+                    output_file = right_parts[idx + 1]
+                    append_output = True
+                    right_parts = right_parts[:idx]
+            elif '>>' in right_parts:
+                idx = right_parts.index('>>')
+                if idx + 1 < len(right_parts):
+                    output_file = right_parts[idx + 1]
+                    append_output = True
+                    right_parts = right_parts[:idx]
+            elif '1>' in right_parts:
+                idx = right_parts.index('1>')
+                if idx + 1 < len(right_parts):
+                    output_file = right_parts[idx + 1]
+                    append_output = False
+                    right_parts = right_parts[:idx]
+            elif '>' in right_parts:
+                idx = right_parts.index('>')
+                if idx + 1 < len(right_parts):
+                    output_file = right_parts[idx + 1]
+                    append_output = False
+                    right_parts = right_parts[:idx]
+            
+            if '2>>' in right_parts:
+                idx = right_parts.index('2>>')
+                if idx + 1 < len(right_parts):
+                    error_file = right_parts[idx + 1]
+                    append_error = True
+                    right_parts = right_parts[:idx]
+            elif '2>' in right_parts:
+                idx = right_parts.index('2>')
+                if idx + 1 < len(right_parts):
+                    error_file = right_parts[idx + 1]
+                    append_error = False
+                    right_parts = right_parts[:idx]
+            
+            # Open output file if redirection is specified
+            output_fp = None
+            error_fp = None
+            if output_file:
+                try:
+                    mode = 'a' if append_output else 'w'
+                    output_fp = open(output_file, mode)
+                except Exception as e:
+                    sys.stdout.write(f"Error opening file: {e}\n")
+                    continue
+            if error_file:
+                try:
+                    mode = 'a' if append_error else 'w'
+                    error_fp = open(error_file, mode)
+                except Exception as e:
+                    sys.stdout.write(f"Error opening file: {e}\n")
+                    if output_fp:
+                        output_fp.close()
+                    continue
+            
+            try:
+                # Build command strings for both sides
+                left_cmd_parts = [shlex.quote(c) for c in left_parts]
+                left_cmd_str = " ".join(left_cmd_parts)
+                
+                right_cmd_parts = [shlex.quote(c) for c in right_parts]
+                right_cmd_str = " ".join(right_cmd_parts)
+                
+                # Execute pipeline
+                left_proc = subprocess.Popen(left_cmd_str, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                right_proc = subprocess.Popen(right_cmd_str, shell=True, stdin=left_proc.stdout, stdout=output_fp, stderr=error_fp)
+                
+                # Close the left process's stdout so it gets EOF when left_proc exits
+                left_proc.stdout.close()
+                
+                # Wait for the right process to finish
+                right_proc.wait()
+                left_proc.wait()
+                
+            except Exception as e:
+                sys.stdout.write(f"Error executing pipeline: {e}\n")
+            finally:
+                if output_fp:
+                    output_fp.close()
+                if error_fp:
+                    error_fp.close()
+            
+            continue
+        
+        # Continue with existing single-command logic
         output_file = None
         append_output = False
         if '1>>' in parts:
