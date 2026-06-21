@@ -68,12 +68,20 @@ def main():
                 append_output = False
                 parts = parts[:idx]
         
-        # Check for error redirection (2>)
+        # Check for error redirection (2>> or 2>)
         error_file = None
-        if '2>' in parts:
+        append_error = False
+        if '2>>' in parts:
+            idx = parts.index('2>>')
+            if idx + 1 < len(parts):
+                error_file = parts[idx + 1]
+                append_error = True
+                parts = parts[:idx]
+        elif '2>' in parts:
             idx = parts.index('2>')
             if idx + 1 < len(parts):
                 error_file = parts[idx + 1]
+                append_error = False
                 parts = parts[:idx]
         
         command = parts[0]
@@ -91,7 +99,8 @@ def main():
                 continue
         if error_file:
             try:
-                error_fp = open(error_file, 'w')
+                mode = 'a' if append_error else 'w'
+                error_fp = open(error_file, mode)
             except Exception as e:
                 sys.stdout.write(f"Error opening file: {e}\n")
                 if output_fp:
