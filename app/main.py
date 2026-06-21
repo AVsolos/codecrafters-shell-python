@@ -1,6 +1,9 @@
 import sys
 
 
+BUILTINS = {"exit", "echo", "type"}
+
+
 def main():
     while True:
         sys.stdout.write("$ ")
@@ -19,6 +22,13 @@ def main():
             sys.exit(0)
         elif command == "echo":
             sys.stdout.write(" ".join(args) + "\n")
+        elif command == "type":
+            if args:
+                target = args[0]
+                if target in BUILTINS:
+                    sys.stdout.write(f"{target} is a shell builtin\n")
+                else:
+                    sys.stdout.write(f"{target}: not found\n")
         else:
             sys.stdout.write(f"{command}: command not found\n")
 
