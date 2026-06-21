@@ -40,49 +40,89 @@ def main():
         if not parts:
             continue
         
+        # Check for output redirection (> or 1>)
+        output_file = None
+        if '>' in parts:
+            idx = parts.index('>')
+            if idx + 1 < len(parts):
+                output_file = parts[idx + 1]
+                parts = parts[:idx]
+        elif '1>' in parts:
+            idx = parts.index('1>')
+            if idx + 1 < len(parts):
+                output_file = parts[idx + 1]
+                parts = parts[:idx]
+        
         command = parts[0]
         args = parts[1:]
         
-        if command == "exit":
-            sys.exit(0)
-        elif command == "echo":
-            sys.stdout.write(" ".join(args) + "\n")
-        elif command == "pwd":
-            sys.stdout.write(os.getcwd() + "\n")
-        elif command == "cd":
-            if args:
-                path = args[0]
-                # Handle ~ (home directory)
-                if path == "~":
-                    path = os.environ.get("HOME", "/root")
-                if os.path.isdir(path):
-                    os.chdir(path)
+        # Open output file if redirection is specified
+        output_fp = None
+        if output_file:
+            try:
+                output_fp = open(output_file, 'w')
+            except Exception as e:
+                sys.stdout.write(f"Error opening file: {e}\n")
+                continue
+        
+        try:
+            if command == "exit":
+                sys.exit(0)
+            elif command == "echo":
+                output = " ".join(args) + "\n"
+                if output_fp:
+                    output_fp.write(output)
                 else:
-                    sys.stdout.write(f"cd: {args[0]}: No such file or directory\n")
-        elif command == "type":
-            if args:
-                target = args[0]
-                if target in BUILTINS:
-                    sys.stdout.write(f"{target} is a shell builtin\n")
+                    sys.stdout.write(output)
+            elif command == "pwd":
+                output = os.getcwd() + "\n"
+                if output_fp:
+                    output_fp.write(output)
                 else:
-                    full_path = find_executable_in_path(target)
-                    if full_path:
-                        sys.stdout.write(f"{target} is {full_path}\n")
+                    sys.stdout.write(output)
+            elif command == "cd":
+                if args:
+                    path = args[0]
+                    # Handle ~ (home directory)
+                    if path == "~":
+                        path = os.environ.get("HOME", "/root")
+                    if os.path.isdir(path):
+                        os.chdir(path)
                     else:
-                        sys.stdout.write(f"{target}: not found\n")
-        else:
-            # Try to execute as external program
-            full_path = find_executable_in_path(command)
-            if full_path:
-                try:
-                    # Build command string with proper escaping
-                    cmd_parts = [shlex.quote(command)] + [shlex.quote(arg) for arg in args]
-                    cmd_str = " ".join(cmd_parts)
-                    subprocess.run(cmd_str, shell=True)
-                except Exception as e:
-                    sys.stdout.write(f"Error executing {command}: {e}\n")
+                        sys.stdout.write(f"cd: {args[0]}: No such file or directory\n")
+            elif command == "type":
+                if args:
+                    target = args[0]
+                    if target in BUILTINS:
+                        output = f"{target} is a shell builtin\n"
+                    else:
+                        full_path = find_executable_in_path(target)
+                        if full_path:
+                            output = f"{target} is {full_path}\n"
+                        else:
+                            output = f"{target}: not found\n"
+                    if output_fp:
+                        output_fp.write(output)
+                    else:
+                        sys.stdout.write(output)
             else:
-                sys.stdout.write(f"{command}: command not found\n")
+                # Try to execute as external program
+                full_path = find_executable_in_path(command)
+                if full_path:
+                    try:
+                        cmd_parts = [shlex.quote(command)] + [shlex.quote(arg) for arg in args]
+                        cmd_str = " ".join(cmd_parts)
+                        if output_fp:
+                            subprocess.run(cmd_str, shell=True, stdout=output_fp)
+                        else:
+                            subprocess.run(cmd_str, shell=True)
+                    except Exception as e:
+                        sys.stdout.write(f"Error executing {command}: {e}\n")
+                else:
+                    sys.stdout.write(f"{command}: command not found\n")
+        finally:
+            if output_fp:
+                output_fp.close()
 
 
 if __name__ == "__main__":
