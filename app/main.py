@@ -168,7 +168,7 @@ def main():
                 continue
             
             # Extract redirections from the last command segment
-            last_seg = command_segments[-1]
+            last_seg = list(command_segments[-1])
             output_file = None
             append_output = False
             error_file = None
@@ -181,28 +181,24 @@ def main():
                     output_file = last_seg[idx + 1]
                     append_output = True
                     last_seg = last_seg[:idx]
-                    command_segments[-1] = last_seg
             elif '>>' in last_seg:
                 idx = last_seg.index('>>')
                 if idx + 1 < len(last_seg):
                     output_file = last_seg[idx + 1]
                     append_output = True
                     last_seg = last_seg[:idx]
-                    command_segments[-1] = last_seg
             elif '1>' in last_seg:
                 idx = last_seg.index('1>')
                 if idx + 1 < len(last_seg):
                     output_file = last_seg[idx + 1]
                     append_output = False
                     last_seg = last_seg[:idx]
-                    command_segments[-1] = last_seg
             elif '>' in last_seg:
                 idx = last_seg.index('>')
                 if idx + 1 < len(last_seg):
                     output_file = last_seg[idx + 1]
                     append_output = False
                     last_seg = last_seg[:idx]
-                    command_segments[-1] = last_seg
             
             if '2>>' in last_seg:
                 idx = last_seg.index('2>>')
@@ -210,14 +206,14 @@ def main():
                     error_file = last_seg[idx + 1]
                     append_error = True
                     last_seg = last_seg[:idx]
-                    command_segments[-1] = last_seg
             elif '2>' in last_seg:
                 idx = last_seg.index('2>')
                 if idx + 1 < len(last_seg):
                     error_file = last_seg[idx + 1]
                     append_error = False
                     last_seg = last_seg[:idx]
-                    command_segments[-1] = last_seg
+            
+            command_segments[-1] = last_seg
             
             # Open output files if redirection is specified
             output_fp = None
@@ -240,9 +236,9 @@ def main():
                     continue
             
             try:
-                # Process all commands in the pipeline
-                processes = []  # List of (process, is_builtin, cmd_name, cmd_args)
-                current_stdin_data = None  # For built-in output
+                # Process all commands sequentially
+                current_data = None  # Data flowing through pipeline
+                processes = []  # Processes to wait on
                 
                 for i, cmd_seg in enumerate(command_segments):
                     cmd_name = cmd_seg[0]
@@ -251,7 +247,7 @@ def main():
                     is_last = (i == len(command_segments) - 1)
                     
                     if is_builtin:
-                        # Handle built-in command
+                        # Execute built-in and capture output
                         output_buffer = io.StringIO()
                         
                         if cmd_name == "echo":
@@ -261,63 +257,52 @@ def main():
                         elif cmd_name == "type":
                             execute_builtin_type(cmd_args, output_stream=output_buffer)
                         
-                        current_stdin_data = output_buffer.getvalue()
-                        processes.append((None, True, cmd_name, output_buffer.getvalue()))
+                        current_data = output_buffer.getvalue()
                     else:
-                        # Handle external command
+                        # Execute external command
                         cmd_parts = [shlex.quote(c) for c in cmd_seg]
                         cmd_str = " ".join(cmd_parts)
                         
-                        if i == 0:
-                            # First command: stdin from terminal
-                            stdin_mode = None
+                        if i == 0 and current_data is None:
+                            # First command with no previous builtin output
+                            stdin_pipe = None
                         else:
-                            # Middle/last command: stdin from previous output
-                            stdin_mode = subprocess.PIPE
+                            # Feed previous data as stdin
+                            stdin_pipe = subprocess.PIPE
                         
                         if is_last:
                             # Last command: stdout to file or terminal
-                            stdout_mode = output_fp
+                            stdout_pipe = output_fp
                         else:
-                            # Middle command: stdout to pipe
-                            stdout_mode = subprocess.PIPE
+                            # Not last: stdout to pipe
+                            stdout_pipe = subprocess.PIPE
                         
                         proc = subprocess.Popen(
                             cmd_str,
                             shell=True,
-                            stdin=stdin_mode,
-                            stdout=stdout_mode,
+                            stdin=stdin_pipe,
+                            stdout=stdout_pipe,
                             stderr=error_fp
                         )
-                        processes.append((proc, False, cmd_name, None))
+                        
+                        # Feed previous data to stdin if available
+                        if current_data is not None:
+                            proc.stdin.write(current_data.encode())
+                            proc.stdin.close()
+                        
+                        if is_last:
+                            # Last command: wait for it
+                            proc.wait()
+                            current_data = None
+                        else:
+                            # Not last: capture output
+                            stdout_data, _ = proc.communicate()
+                            current_data = stdout_data.decode()
+                            processes.append(proc)
                 
-                # Now connect the processes
-                for i, (proc, is_builtin, cmd_name, output_data) in enumerate(processes):
-                    if is_builtin:
-                        # Feed builtin output to next command if it exists
-                        if i < len(processes) - 1:
-                            next_proc, next_is_builtin, _, _ = processes[i + 1]
-                            if next_proc:  # Next is external
-                                next_proc.stdin.write(output_data.encode())
-                                next_proc.stdin.close()
-                    else:
-                        # External process
-                        if i > 0:
-                            # Not the first command, need to feed stdin from previous
-                            prev_proc, prev_is_builtin, _, prev_output = processes[i - 1]
-                            if prev_is_builtin:
-                                # Previous was builtin - stdin already handled above
-                                pass
-                            else:
-                                # Previous was external
-                                if prev_proc and prev_proc.stdout:
-                                    proc.stdin.write(prev_proc.stdout.read())
-                                    proc.stdin.close()
-                
-                # Wait for all processes to complete
-                for proc, is_builtin, _, _ in processes:
-                    if proc:  # External process
-                        proc.wait()
+                # Wait for all processes
+                for proc in processes:
+                    proc.wait()
                 
             except Exception as e:
                 sys.stdout.write(f"Error executing pipeline: {e}\n")
