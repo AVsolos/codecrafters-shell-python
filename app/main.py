@@ -4,7 +4,7 @@ import subprocess
 import shlex
 
 
-BUILTINS = {"exit", "echo", "type"}
+BUILTINS = {"exit", "echo", "type", "pwd"}
 
 
 def find_executable_in_path(command):
@@ -38,6 +38,8 @@ def main():
             sys.exit(0)
         elif command == "echo":
             sys.stdout.write(" ".join(args) + "\n")
+        elif command == "pwd":
+            sys.stdout.write(os.getcwd() + "\n")
         elif command == "type":
             if args:
                 target = args[0]
