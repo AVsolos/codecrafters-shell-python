@@ -6,6 +6,10 @@ import shlex
 
 BUILTINS = {"exit", "echo", "type", "pwd", "cd", "jobs"}
 
+# Background job tracking
+next_job_number = 1
+background_jobs = {}  # Maps job_number -> (pid, command)
+
 
 def find_executable_in_path(command):
     """Search for an executable in PATH. Returns full path if found, None otherwise."""
@@ -36,6 +40,15 @@ def main():
             # Handle unclosed quotes
             sys.stdout.write("syntax error: unclosed quote\n")
             continue
+        
+        if not parts:
+            continue
+        
+        # Check for background job marker (&)
+        is_background = False
+        if parts and parts[-1] == '&':
+            is_background = True
+            parts = parts[:-1]
         
         if not parts:
             continue
@@ -157,7 +170,18 @@ def main():
                     try:
                         cmd_parts = [shlex.quote(command)] + [shlex.quote(arg) for arg in args]
                         cmd_str = " ".join(cmd_parts)
-                        subprocess.run(cmd_str, shell=True, stdout=output_fp, stderr=error_fp)
+                        
+                        if is_background:
+                            # Run in background
+                            global next_job_number
+                            process = subprocess.Popen(cmd_str, shell=True, stdout=output_fp, stderr=error_fp)
+                            job_number = next_job_number
+                            next_job_number += 1
+                            background_jobs[job_number] = (process.pid, cmd_str)
+                            sys.stdout.write(f"[{job_number}] {process.pid}\n")
+                        else:
+                            # Run in foreground
+                            subprocess.run(cmd_str, shell=True, stdout=output_fp, stderr=error_fp)
                     except Exception as e:
                         sys.stdout.write(f"Error executing {command}: {e}\n")
                 else:
