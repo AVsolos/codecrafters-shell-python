@@ -161,8 +161,18 @@ def main():
                     else:
                         sys.stdout.write(output)
             elif command == "jobs":
-                # Empty implementation for now
-                pass
+                # List background jobs
+                for job_number in sorted(background_jobs.keys()):
+                    pid, cmd = background_jobs[job_number]
+                    # Format: [1]+  Running                 sleep 10 &
+                    # The status field is padded to 24 characters total
+                    status = "Running"
+                    status_padded = status.ljust(24)
+                    output = f"[{job_number}]+  {status_padded}{cmd}\n"
+                    if output_fp:
+                        output_fp.write(output)
+                    else:
+                        sys.stdout.write(output)
             else:
                 # Try to execute as external program
                 full_path = find_executable_in_path(command)
@@ -177,7 +187,8 @@ def main():
                             process = subprocess.Popen(cmd_str, shell=True, stdout=output_fp, stderr=error_fp)
                             job_number = next_job_number
                             next_job_number += 1
-                            background_jobs[job_number] = (process.pid, cmd_str)
+                            # Store command with & for jobs display
+                            background_jobs[job_number] = (process.pid, cmd_str + " &")
                             sys.stdout.write(f"[{job_number}] {process.pid}\n")
                         else:
                             # Run in foreground
